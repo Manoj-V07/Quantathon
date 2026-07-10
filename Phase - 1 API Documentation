@@ -1,0 +1,261 @@
+# Phase 1: API Endpoint Documentation
+
+All the core APIs developed in Phase 1 have been successfully integrated and verified via automated tests in [api.test.ts](file:///d:/Quantathon/backend/tests/api.test.ts).
+
+Below is the detailed documentation for each endpoint, including their purpose, required headers, and sample payloads.
+
+---
+
+## 1. Authentication APIs
+
+### 1.1. User Registration
+- **Endpoint**: `/api/auth/register`
+- **Method**: `POST`
+- **Authentication**: None (Public)
+- **Use Case**: Registers a new user (Manufacturer, Retailer, or Consumer) in the system and hashes their password.
+- **Sample Request Body**:
+  ```json
+  {
+    "username": "quantum_manufacturer",
+    "password": "securepassword123",
+    "role": "manufacturer",
+    "name": "Acme Manufacturing Inc.",
+    "email": "manufacturer@acme.com"
+  }
+  ```
+- **Sample Response (201 Created)**:
+  ```json
+  {
+    "message": "User registered successfully",
+    "user": {
+      "id": "64bc8c919e917d23fc238b10",
+      "username": "quantum_manufacturer",
+      "role": "manufacturer",
+      "name": "Acme Manufacturing Inc.",
+      "email": "manufacturer@acme.com"
+    }
+  }
+  ```
+
+---
+
+### 1.2. User Login
+- **Endpoint**: `/api/auth/login`
+- **Method**: `POST`
+- **Authentication**: None (Public)
+- **Use Case**: Verifies user credentials and returns a JSON Web Token (JWT) containing the user’s role, which is required for accessing protected routes.
+- **Sample Request Body**:
+  ```json
+  {
+    "username": "quantum_manufacturer",
+    "password": "securepassword123"
+  }
+  ```
+- **Sample Response (200 OK)**:
+  ```json
+  {
+    "message": "Login successful",
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjY0YmM4YzkxOWU5MTdkMjNmYzIzOGIxMCIs...",
+    "user": {
+      "id": "64bc8c919e917d23fc238b10",
+      "username": "quantum_manufacturer",
+      "role": "manufacturer",
+      "name": "Acme Manufacturing Inc.",
+      "email": "manufacturer@acme.com"
+    }
+  }
+  ```
+
+---
+
+## 2. Batch Management APIs
+
+### 2.1. Create a Batch
+- **Endpoint**: `/api/batches`
+- **Method**: `POST`
+- **Authentication**: JWT Bearer Token (Restricted to **`manufacturer`** role)
+- **Headers**: `Authorization: Bearer <JWT_TOKEN>`
+- **Use Case**: Registers a new manufacturing batch and automatically generates a batch-level post-quantum **Dilithium5 (ML-DSA-87)** public/private keypair.
+- **Sample Request Body**:
+  ```json
+  {
+    "batchId": "batch_2026_electronics_01",
+    "name": "Quantum Chipset Batch A",
+    "description": "High-value enterprise provenance chips"
+  }
+  ```
+- **Sample Response (201 Created)**:
+  ```json
+  {
+    "message": "Batch created successfully",
+    "batch": {
+      "id": "64bc8ca29e917d23fc238b15",
+      "batchId": "batch_2026_electronics_01",
+      "name": "Quantum Chipset Batch A",
+      "description": "High-value enterprise provenance chips",
+      "manufacturer": "64bc8c919e917d23fc238b10",
+      "publicKeyHex": "8d3e92...f8a2"
+    }
+  }
+  ```
+
+---
+
+### 2.2. Get Single Batch Details
+- **Endpoint**: `/api/batches/:batchId`
+- **Method**: `GET`
+- **Authentication**: JWT Bearer Token (All authenticated users)
+- **Headers**: `Authorization: Bearer <JWT_TOKEN>`
+- **Use Case**: Retrieves metadata and public verification key of a batch.
+- **Sample Response (200 OK)**:
+  ```json
+  {
+    "_id": "64bc8ca29e917d23fc238b15",
+    "batchId": "batch_2026_electronics_01",
+    "name": "Quantum Chipset Batch A",
+    "description": "High-value enterprise provenance chips",
+    "manufacturer": {
+      "_id": "64bc8c919e917d23fc238b10",
+      "name": "Acme Manufacturing Inc.",
+      "email": "manufacturer@acme.com"
+    },
+    "publicKeyHex": "8d3e92...f8a2",
+    "createdAt": "2026-07-10T09:40:00.000Z",
+    "updatedAt": "2026-07-10T09:40:00.000Z"
+  }
+  ```
+
+---
+
+### 2.3. List All Batches
+- **Endpoint**: `/api/batches`
+- **Method**: `GET`
+- **Authentication**: JWT Bearer Token (All authenticated users)
+- **Headers**: `Authorization: Bearer <JWT_TOKEN>`
+- **Use Case**: Lists all registered batches in the system.
+- **Sample Response (200 OK)**:
+  ```json
+  [
+    {
+      "_id": "64bc8ca29e917d23fc238b15",
+      "batchId": "batch_2026_electronics_01",
+      "name": "Quantum Chipset Batch A",
+      "manufacturer": {
+        "_id": "64bc8c919e917d23fc238b10",
+        "name": "Acme Manufacturing Inc."
+      },
+      "publicKeyHex": "8d3e92...f8a2"
+    }
+  ]
+  ```
+
+---
+
+## 3. Product / Digital Twin APIs
+
+### 3.1. Register a Product (Digital Twin)
+- **Endpoint**: `/api/products`
+- **Method**: `POST`
+- **Authentication**: JWT Bearer Token (Restricted to **`manufacturer`** role)
+- **Headers**: `Authorization: Bearer <JWT_TOKEN>`
+- **Use Case**: Registers a physical item as a digital twin under an existing batch. It generates an item-specific post-quantum **Dilithium5** keypair, encrypts the private key using AES-256-GCM for secure simulated vault storage, signs the product identifier as a baseline identity proof, and returns the verification details.
+- **Sample Request Body**:
+  ```json
+  {
+    "productId": "prod_twin_electronics_001",
+    "batchId": "batch_2026_electronics_01",
+    "metadata": {
+      "originFactory": "Hamburg, Germany",
+      "carbonFootprintMetric": "1.2kg CO2e",
+      "warrantyPeriod": "24 Months"
+    }
+  }
+  ```
+- **Sample Response (201 Created)**:
+  ```json
+  {
+    "message": "Product Digital Twin registered successfully",
+    "product": {
+      "id": "64bc8cb99e917d23fc238b20",
+      "productId": "prod_twin_electronics_001",
+      "batch": "batch_2026_electronics_01",
+      "status": "registered",
+      "currentOwner": "64bc8c919e917d23fc238b10",
+      "publicKeyHex": "7e3d1a...0c9b",
+      "metadata": {
+        "originFactory": "Hamburg, Germany",
+        "carbonFootprintMetric": "1.2kg CO2e",
+        "warrantyPeriod": "24 Months"
+      },
+      "identitySignature": "5b4d9c...8e4a"
+    }
+  }
+  ```
+
+---
+
+### 3.2. Public Get Product (Digital Twin) Details
+- **Endpoint**: `/api/products/:productId`
+- **Method**: `GET`
+- **Authentication**: None (Public)
+- **Use Case**: Intended for public consumers, scanners, or auditors to retrieve the digital twin identity details of a product, its history, its parent batch, and its public key for verification. **To prevent cryptographic compromise, it strictly filters out any private/secret keys or encryption tags.**
+- **Sample Response (200 OK)**:
+  ```json
+  {
+    "productId": "prod_twin_electronics_001",
+    "batch": {
+      "_id": "64bc8ca29e917d23fc238b15",
+      "batchId": "batch_2026_electronics_01",
+      "name": "Quantum Chipset Batch A",
+      "publicKeyHex": "8d3e92...f8a2"
+    },
+    "manufacturer": {
+      "_id": "64bc8c919e917d23fc238b10",
+      "name": "Acme Manufacturing Inc.",
+      "email": "manufacturer@acme.com"
+    },
+    "status": "registered",
+    "publicKeyHex": "7e3d1a...0c9b",
+    "metadata": {
+      "originFactory": "Hamburg, Germany",
+      "carbonFootprintMetric": "1.2kg CO2e",
+      "warrantyPeriod": "24 Months"
+    },
+    "createdAt": "2026-07-10T09:41:00.000Z"
+  }
+  ```
+
+---
+
+### 3.3. List Products (Digital Twins)
+- **Endpoint**: `/api/products`
+- **Method**: `GET`
+- **Authentication**: JWT Bearer Token (All authenticated users)
+- **Headers**: `Authorization: Bearer <JWT_TOKEN>`
+- **Use Case**: Lists registered digital twins, with optional query filters for `batchId` and `status`.
+- **Sample Query Parameters**: `?batchId=batch_2026_electronics_01&status=registered`
+- **Sample Response (200 OK)**:
+  ```json
+  [
+    {
+      "_id": "64bc8cb99e917d23fc238b20",
+      "productId": "prod_twin_electronics_001",
+      "batch": {
+        "_id": "64bc8ca29e917d23fc238b15",
+        "batchId": "batch_2026_electronics_01",
+        "name": "Quantum Chipset Batch A"
+      },
+      "manufacturer": {
+        "_id": "64bc8c919e917d23fc238b10",
+        "name": "Acme Manufacturing Inc."
+      },
+      "currentOwner": {
+        "_id": "64bc8c919e917d23fc238b10",
+        "name": "Acme Manufacturing Inc.",
+        "role": "manufacturer"
+      },
+      "status": "registered",
+      "publicKeyHex": "7e3d1a...0c9b"
+    }
+  ]
+  ```
