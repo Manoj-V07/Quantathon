@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import { Batch } from '../models/batch.model';
 import { generateDilithiumKeyPair } from '../services/pqc.service';
+import { blockchainService } from '../services/blockchain.service';
 
 export const createBatch = async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -30,6 +31,14 @@ export const createBatch = async (req: AuthenticatedRequest, res: Response) => {
     });
 
     await batch.save();
+
+    // Register on-chain
+    try {
+      await blockchainService.registerBatch(batchId, name, publicKeyHex);
+    } catch (bcError: any) {
+      console.error('Failed to register batch on blockchain:', bcError);
+      return res.status(500).json({ error: `Blockchain registration failed: ${bcError.message}` });
+    }
 
     return res.status(201).json({
       message: 'Batch created successfully',

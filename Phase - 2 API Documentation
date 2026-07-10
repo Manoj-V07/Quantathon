@@ -1,0 +1,122 @@
+# Phase 2: API & Blockchain Testing Documentation
+
+This document describes the API endpoints involved in Phase 2 of the Quantum-Authenticated Product Provenance Platform. These endpoints have been integrated with the `Provenance.sol` smart contract and verified via integration tests in [api.test.ts](file:///d:/Quantathon/backend/tests/api.test.ts).
+
+---
+
+## 1. Create a Batch
+Registers a new product batch in MongoDB and records its batch metadata and Dilithium5 public verification key on the blockchain.
+
+- **Endpoint**: `/api/batches`
+- **Method**: `POST`
+- **Authentication**: JWT Bearer Token (Restricted to `manufacturer` role)
+- **Headers**:
+  ```http
+  Authorization: Bearer <JWT_TOKEN>
+  Content-Type: application/json
+  ```
+- **Use Case**: When a manufacturer registers a new batch of items, it generates a PQC Dilithium keypair. The batch metadata and public key are stored on-chain using the `registerBatch` method of the `Provenance.sol` smart contract for immutable batch-level verification.
+- **Sample Input**:
+  ```json
+  {
+    "batchId": "batch_2026_blockchain_01_818900",
+    "name": "Blockchain Batch A",
+    "description": "Enterprise grade quantum provenance batch"
+  }
+  ```
+- **Sample Response (201 Created)**:
+  ```json
+  {
+    "message": "Batch created successfully",
+    "batch": {
+      "id": "64bc8ca29e917d23fc238b15",
+      "batchId": "batch_2026_blockchain_01_818900",
+      "name": "Blockchain Batch A",
+      "description": "Enterprise grade quantum provenance batch",
+      "manufacturer": "64bc8c919e917d23fc238b10",
+      "publicKeyHex": "8d3e92...f8a2"
+    }
+  }
+  ```
+
+---
+
+## 2. Register a Product (Digital Twin)
+Registers a unique physical product as a digital twin in MongoDB and logs its identity on the blockchain.
+
+- **Endpoint**: `/api/products`
+- **Method**: `POST`
+- **Authentication**: JWT Bearer Token (Restricted to `manufacturer` role)
+- **Headers**:
+  ```http
+  Authorization: Bearer <JWT_TOKEN>
+  Content-Type: application/json
+  ```
+- **Use Case**: Registers an individual product twin under an existing batch. It generates product-specific Dilithium keys, signs the product identifier as identity proof, and calls `registerProduct` on the `Provenance.sol` contract to register the product ID, batch ID, public key, and identity signature on-chain.
+- **Sample Input**:
+  ```json
+  {
+    "productId": "prod_twin_blockchain_001_818900",
+    "batchId": "batch_2026_blockchain_01_818900",
+    "metadata": {
+      "originFactory": "Munich, Germany",
+      "carbonFootprint": "0.8kg CO2e"
+    }
+  }
+  ```
+- **Sample Response (201 Created)**:
+  ```json
+  {
+    "message": "Product Digital Twin registered successfully",
+    "product": {
+      "id": "64bc8cb99e917d23fc238b20",
+      "productId": "prod_twin_blockchain_001_818900",
+      "batch": "batch_2026_blockchain_01_818900",
+      "status": "registered",
+      "currentOwner": "64bc8c919e917d23fc238b10",
+      "publicKeyHex": "7e3d1a...0c9b",
+      "metadata": {
+        "originFactory": "Munich, Germany",
+        "carbonFootprint": "0.8kg CO2e"
+      },
+      "identitySignature": "5b4d9c...8e4a"
+    }
+  }
+  ```
+
+---
+
+## 3. Transfer Product Custody
+Transfers physical and digital ownership of a product from the current owner to a new owner and writes the custody hop to the blockchain.
+
+- **Endpoint**: `/api/products/:productId/transfer-custody`
+- **Method**: `POST`
+- **Authentication**: JWT Bearer Token (Restricted to the current owner of the product)
+- **Headers**:
+  ```http
+  Authorization: Bearer <JWT_TOKEN>
+  Content-Type: application/json
+  ```
+- **Use Case**: Used by manufacturers, distributors, or retailers to pass custody of a product down the supply chain (e.g. Manufacturer $\rightarrow$ Retailer, or Retailer $\rightarrow$ Consumer). The endpoint validates that the caller currently owns the product, resolves the new owner's database ID to a deterministic Ethereum address, executes `transferCustody` on the `Provenance.sol` contract on-chain, and updates the MongoDB `currentOwner` and `status` fields.
+- **Sample Input**:
+  ```json
+  {
+    "newOwnerUsername": "ret_bc",
+    "status": "in_transit"
+  }
+  ```
+- **Sample Response (200 OK)**:
+  ```json
+  {
+    "message": "Product custody transferred successfully",
+    "productId": "prod_twin_blockchain_001_818900",
+    "newOwner": {
+      "id": "64bc8cc59e917d23fc238b32",
+      "username": "ret_bc",
+      "name": "Super Retailer",
+      "role": "retailer",
+      "ethereumAddress": "0x8109744586C8C54E2184245D73f284Da4f7FCa34"
+    },
+    "status": "in_transit"
+  }
+  ```

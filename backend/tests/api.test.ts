@@ -12,8 +12,8 @@ describe('Real or Fake API Integration Tests (Phase 1)', () => {
   let manufacturerToken: string;
   let retailerToken: string;
   let manufacturerId: string;
-  let createdBatchId = 'batch_2026_test';
-  let createdProductId = 'prod_twin_test_001';
+  let createdBatchId: string;
+  let createdProductId: string;
 
   beforeAll(async () => {
     try {
@@ -33,6 +33,11 @@ describe('Real or Fake API Integration Tests (Phase 1)', () => {
     await User.deleteMany({});
     await Batch.deleteMany({});
     await DigitalTwin.deleteMany({});
+
+    // Generate unique IDs for each test run to avoid blockchain state conflicts
+    const suffix = Math.floor(Math.random() * 1000000).toString();
+    createdBatchId = `batch_2026_test_${suffix}`;
+    createdProductId = `prod_twin_test_001_${suffix}`;
   });
 
   describe('Authentication API', () => {
@@ -203,23 +208,166 @@ describe('Real or Fake API Integration Tests (Phase 1)', () => {
     });
 
     test('should allow anyone to retrieve public Digital Twin details without exposing private keys', async () => {
-      await request(app)
+      const uniqueProdId = `prod_twin_test_002_${Math.floor(Math.random() * 1000000).toString()}`;
+      const postRes = await request(app)
         .post('/api/products')
         .set('Authorization', `Bearer ${manufacturerToken}`)
         .send({
-          productId: createdProductId,
+          productId: uniqueProdId,
           batchId: createdBatchId,
         });
+      expect(postRes.status).toBe(201);
 
       const res = await request(app)
-        .get(`/api/products/${createdProductId}`);
+        .get(`/api/products/${uniqueProdId}`);
 
       expect(res.status).toBe(200);
-      expect(res.body.productId).toBe(createdProductId);
+      expect(res.body.productId).toBe(uniqueProdId);
       expect(res.body.publicKeyHex).toBeDefined();
       
       expect(res.body.privateKeyHex).toBeUndefined();
       expect(res.body.encryptedPrivateKey).toBeUndefined();
+    });
+  });
+
+  describe('Custody Transfer API (Phase 2)', () => {
+    let manToken: string;
+    let retToken: string;
+    let conToken: string;
+    let prodId: string;
+    let batId: string;
+
+    beforeEach(async () => {
+      // Generate unique IDs for each test run to avoid blockchain state conflicts
+      const suffix = Math.floor(Math.random() * 1000000).toString();
+      prodId = `prod_twin_blockchain_001_${suffix}`;
+      batId = `batch_2026_blockchain_01_${suffix}`;
+      // Register users: manufacturer, retailer, consumer
+      await request(app)
+        .post('/api/auth/register')
+        .send({
+          username: 'man_bc',
+          password: 'password123',
+          role: 'manufacturer',
+          name: 'Quantum Corp',
+          email: 'manufacturer@quantum.corp',
+        });
+      
+      await request(app)
+        .post('/api/auth/register')
+        .send({
+          username: 'ret_bc',
+          password: 'password123',
+          role: 'retailer',
+          name: 'Super Retailer',
+          email: 'retailer@super.retail',
+        });
+
+      await request(app)
+        .post('/api/auth/register')
+        .send({
+          username: 'con_bc',
+          password: 'password123',
+          role: 'consumer',
+          name: 'Consumer Bob',
+          email: 'consumer@bob.com',
+        });
+
+      // Login to get tokens
+      manToken = (await request(app)
+        .post('/api/auth/login')
+        .send({ username: 'man_bc', password: 'password123' })).body.token;
+
+      retToken = (await request(app)
+        .post('/api/auth/login')
+        .send({ username: 'ret_bc', password: 'password123' })).body.token;
+
+      conToken = (await request(app)
+        .post('/api/auth/login')
+        .send({ username: 'con_bc', password: 'password123' })).body.token;
+
+      // Create a batch
+      await request(app)
+        .post('/api/batches')
+        .set('Authorization', `Bearer ${manToken}`)
+        .send({
+          batchId: batId,
+          name: 'Blockchain Batch',
+        });
+
+      // Create a product
+      await request(app)
+        .post('/api/products')
+        .set('Authorization', `Bearer ${manToken}`)
+        .send({
+          productId: prodId,
+          batchId: batId,
+        });
+    });
+
+    test('should transfer custody from manufacturer to retailer successfully', async () => {
+      const res = await request(app)
+        .post(`/api/products/${prodId}/transfer-custody`)
+        .set('Authorization', `Bearer ${manToken}`)
+        .send({
+          newOwnerUsername: 'ret_bc',
+          status: 'in_transit',
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.productId).toBe(prodId);
+      expect(res.body.status).toBe('in_transit');
+      expect(res.body.newOwner.username).toBe('ret_bc');
+      expect(res.body.newOwner.ethereumAddress).toBeDefined();
+
+      // Check on-chain ownership
+      const { blockchainService } = require('../src/services/blockchain.service');
+      const onChainProduct = await blockchainService.getProduct(prodId);
+      expect(onChainProduct.currentOwner.toLowerCase()).toBe(res.body.newOwner.ethereumAddress.toLowerCase());
+      expect(onChainProduct.status).toBe('in_transit');
+    });
+
+    test('should fail to transfer custody if sender is not the current owner', async () => {
+      // Retailer tries to transfer custody before owning it
+      const res = await request(app)
+        .post(`/api/products/${prodId}/transfer-custody`)
+        .set('Authorization', `Bearer ${retToken}`)
+        .send({
+          newOwnerUsername: 'con_bc',
+          status: 'delivered',
+        });
+
+      expect(res.status).toBe(403);
+    });
+
+    test('should allow transferring custody multiple times in sequence (manufacturer -> retailer -> consumer)', async () => {
+      // 1. Manufacturer -> Retailer (in_transit)
+      const res1 = await request(app)
+        .post(`/api/products/${prodId}/transfer-custody`)
+        .set('Authorization', `Bearer ${manToken}`)
+        .send({
+          newOwnerUsername: 'ret_bc',
+          status: 'in_transit',
+        });
+      expect(res1.status).toBe(200);
+
+      // 2. Retailer -> Consumer (delivered)
+      const res2 = await request(app)
+        .post(`/api/products/${prodId}/transfer-custody`)
+        .set('Authorization', `Bearer ${retToken}`)
+        .send({
+          newOwnerUsername: 'con_bc',
+          status: 'delivered',
+        });
+      expect(res2.status).toBe(200);
+      expect(res2.body.status).toBe('delivered');
+      expect(res2.body.newOwner.username).toBe('con_bc');
+
+      // Check on-chain
+      const { blockchainService } = require('../src/services/blockchain.service');
+      const onChainProduct = await blockchainService.getProduct(prodId);
+      expect(onChainProduct.currentOwner.toLowerCase()).toBe(res2.body.newOwner.ethereumAddress.toLowerCase());
+      expect(onChainProduct.status).toBe('delivered');
     });
   });
 });
